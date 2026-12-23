@@ -304,7 +304,7 @@ select,input{font:inherit;color:var(--ink);background:var(--surface);border:1px 
     }
     function fallbackBtn() {
       var b = el("button", { class: "btn ghost", style: "width:100%;font-size:15px;padding:12px;margin-top:10px" }, "Olmuyor mu? Adını seçip sicil numaranla devam et");
-      b.addEventListener("click", function () { msg.textContent = ""; usePk = false; register(false, true); });
+      b.addEventListener("click", function () { msg.textContent = ""; usePk = false; qrIsPrivate().then(function (priv) { if (priv) { area.innerHTML = ""; say("Gizli (özel) sekmede okutma yapılamaz. Normal sekmeye geçip tekrar okut.", true, true); note("gizli sekmede okutmaya çalıştı"); return; } register(false, true); }); });
       area.appendChild(b);
     }
     function pkGet() {
@@ -316,7 +316,7 @@ select,input{font:inherit;color:var(--ink);background:var(--surface);border:1px 
         var id = qrB64e(cred.rawId), row = all.filter(function (x) { return x.cred === id; })[0];
         var p = row && people.filter(function (x) { return String(x.id) === String(row.pid); })[0];
         if (!p) { say(row ? "Bu telefon bu listede olmayan birine tanımlı." : "Bu telefon tanınmadı.", true); note("telefon tanınmadı"); return; }
-        P = p; who.textContent = p.name; area.innerHTML = ""; record();
+        P = p; lsSet("bt_qr_own", p.id); who.textContent = p.name; area.innerHTML = ""; record();
       }).catch(function (e) {
         say(e && e.name === "NotAllowedError" ? "Onay verilmedi ya da bu telefonda tanımlı kayıt bulunamadı. İlk kezse aşağıdan adını seç." : "Telefon tanınamadı.", true);
         note("telefon kilidi onayı verilmedi");
@@ -337,7 +337,7 @@ select,input{font:inherit;color:var(--ink);background:var(--surface);border:1px 
         var oldDev = qrDevsOf(rows, p.id).filter(function (d) { return d.tok === tok; }).map(function (d) { return sb.from("tasks").delete().eq("id", d.id); });
         return Promise.all([sb.from("tasks").insert({ name: QR_PK + p.id + "##" + id }),
           sb.from("audit_log").insert({ user_name: p.name, action: "qr-cihaz-kayit", entity: "qr", summary: p.name + " QR yoklama için telefonunu tanımladı (telefon kilidi)" + (devInfo ? " · " + devInfo : ""), at: new Date().toISOString() })].concat(oldDev))
-          .then(function (rs) { if (rs[0] && rs[0].error) throw new Error(rs[0].error.message); rows.push({ name: QR_PK + p.id + "##" + id }); saveBase(people, rows); P = p; who.textContent = p.name + " — ✓ telefonun tanımlandı"; area.innerHTML = ""; record(); });
+          .then(function (rs) { if (rs[0] && rs[0].error) throw new Error(rs[0].error.message); rows.push({ name: QR_PK + p.id + "##" + id }); saveBase(people, rows); P = p; lsSet("bt_qr_own", p.id); who.textContent = p.name + " — ✓ telefonun tanımlandı"; area.innerHTML = ""; record(); });
       }).catch(function (e) {
         if (e && e.name === "InvalidStateError") say("Bu telefonda zaten başka biri adına kayıt var. Bir telefona tek kişi tanımlanabilir — kendi telefonunla okut.", true);
         else { say(e && e.name === "NotAllowedError" ? "Telefon kilidiyle tanımlama yapılamadı." : "Tanımlanamadı.", true); note("telefon tanımlanamadı"); fallbackBtn(); }
@@ -367,7 +367,9 @@ select,input{font:inherit;color:var(--ink);background:var(--surface);border:1px 
           }
           return;
         }
-        regFlag = "";
+        var own = lsGet("bt_qr_own"), ownP = own && String(own) !== String(p.id) && qrPkRows(rows).some(function (x) { return String(x.pid) === String(own); }) && people.filter(function (x) { return String(x.id) === String(own); })[0];
+        if (ownP) { say("Bu telefon " + ownP.name + " adına tanımlı. Bir telefonla tek kişi okutabilir — kendi telefonunla okut.", true); note("başkasına tanımlı telefonla okutmaya çalıştı (telefon: " + ownP.name + ")"); return; }
+        regFlag = fallback ? "telefon kilidi onaylanmadı, sicille okuttu" : "";
         btn.disabled = true;
         if (other && !mine.checked) {
           P = p; otherFlag = ownerP ? "başkasının telefonundan okuttu (telefon: " + ownerP.name + ")" : ""; who.textContent = p.name; area.innerHTML = ""; record();
