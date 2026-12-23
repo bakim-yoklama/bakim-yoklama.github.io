@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#17486b">
+<title>QR Yoklama</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#eef1f5;--surface:#fff;--ink:#16202e;--ink-soft:#536070;--ink-faint:#6b7888;--line:#c3ccd8;--danger:#c02b2b;--ok:#1f8a4c;--accent:#e07b1a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f151d;--surface:#18212d;--ink:#e8eef5;--ink-soft:#a9b6c5;--ink-faint:#8b99a9;--line:#3a4757;--danger:#ff7b7b;--ok:#4cc27e;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,Roboto,Arial,sans-serif}
+header{background:#17486b;color:#fff;padding:12px 16px;font-weight:700;font-size:18px}
+#content{padding:0 12px}.card{background:var(--surface);border:1px solid var(--line);border-radius:10px}.card-body{padding:16px}
+.btn{font:inherit;font-weight:700;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer}
+.btn.accent{background:#b45309;border-color:#b45309;color:#fff}.btn:disabled{opacity:.5}
+select,input{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px}
+</style></head><body><header>QR Yoklama</header><main id="content"><p style="text-align:center;margin-top:40px">Yükleniyor…</p></main>
+<script>
+(function () {
+  "use strict";
+  function qrB64e(buf) { var b = new Uint8Array(buf), s = ""; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+  function qrB64d(str) { str = String(str).replace(/-/g, "+").replace(/_/g, "/"); while (str.length % 4) str += "="; var s = atob(str), b = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; }
+  function qrPkRows(rows) { return (rows || []).filter(function (t) { return String(t.name || "").indexOf(QR_PK) === 0; }).map(function (t) { var v = String(t.name).slice(QR_PK.length), i = v.indexOf("##"); return { id: t.id, pid: v.slice(0, i), cred: v.slice(i + 2) }; }); }
+  function qrDeviceInfo() {
+    var ua = navigator.userAgent || "";
+    function browser() { return /SamsungBrowser/.test(ua) ? "Samsung İnternet" : /EdgA|EdgiOS|Edg\//.test(ua) ? "Edge" : /OPR|OPiOS/.test(ua) ? "Opera" : /FxiOS|Firefox/.test(ua) ? "Firefox" : /CriOS|Chrome/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "tarayıcı"; }
+    if (/iPhone|iPad|iPod/.test(ua)) {
+      var v = (ua.match(/OS (\d+)_(\d+)/) || []), w = Math.min(screen.width, screen.height), h = Math.max(screen.width, screen.height), d = Math.round(window.devicePixelRatio || 1);
+      var M = { "375x667x2": "iPhone 6/7/8/SE", "414x736x3": "iPhone 6/7/8 Plus", "375x812x3": "iPhone X/XS/11 Pro/12-13 mini", "414x896x2": "iPhone XR/11", "414x896x3": "iPhone XS Max/11 Pro Max",
+        "390x844x3": "iPhone 12/13/14", "428x926x3": "iPhone 12-13 Pro Max/14 Plus", "393x852x3": "iPhone 14 Pro/15/15 Pro/16", "430x932x3": "iPhone 14 Pro Max/15 Plus/15 Pro Max/16 Plus",
+        "402x874x3": "iPhone 16 Pro", "440x956x3": "iPhone 16 Pro Max", "320x568x2": "iPhone 5/SE (1. nesil)" };
+      var name = /iPad/.test(ua) ? "iPad" : (M[w + "x" + h + "x" + d] || ("iPhone (" + w + "×" + h + ")"));
+      return Promise.resolve(name + " · iOS " + (v[1] ? v[1] + "." + v[2] : "?") + " · " + browser());
+    }
+    function brand(m) { m = String(m || ""); return /^SM-/.test(m) ? "Samsung " + m : /^Pixel/i.test(m) ? "Google " + m : /^(Redmi|POCO|Mi )/i.test(m) ? "Xiaomi " + m : /^CPH/.test(m) ? "Oppo " + m : /^RMX/.test(m) ? "Realme " + m : /^V2\d/.test(m) ? "vivo " + m : /^moto/i.test(m) ? "Motorola " + m : /^(TECNO|Infinix|itel)/i.test(m) ? m : /^(HUAWEI|[A-Z]{3}-L\w+)/.test(m) ? "Huawei " + m : /^(KB|LE|NE|CPH2\d{3})/.test(m) ? "OnePlus/Oppo " + m : m; }
+    if (/Android/.test(ua)) {
+      var av = (ua.match(/Android (\d+(?:\.\d+)?)/) || [])[1] || "?", um = (ua.match(/Android [^;]*;\s*([^;)]+?)(?:\s+Build|\))/) || [])[1] || "";
+      var hint = navigator.userAgentData && navigator.userAgentData.getHighEntropyValues ? navigator.userAgentData.getHighEntropyValues(["model", "platformVersion"]).catch(function () { return {}; }) : Promise.resolve({});
+      return hint.then(function (h) {
+        var model = (h && h.model) || (um && um !== "K" ? um : "");
+        var ver = h && h.platformVersion ? String(h.platformVersion).split(".")[0] : av;
+        return (model ? brand(model) : "Android telefon") + " · Android " + ver + " · " + browser();
+      });
+    }
+    return Promise.resolve((navigator.platform || "bilgisayar") + " · " + browser());
+  }
+  function qrTolOf(rows, pid) { var r = null; (rows || []).forEach(function (t) { var n = String(t.name || ""), pre = QR_TOL + pid + "##"; if (n.indexOf(pre) === 0) r = { id: t.id, m: +n.slice(pre.length) || 0 }; }); return r; }
+  function qrIsPrivate() {
+    return new Promise(function (res) {
+      var done = false; function r(v) { if (!done) { done = true; res(!!v); } }
+      setTimeout(function () { r(false); }, 3000);
+      try {
+        var ua = navigator.userAgent || "", webkitOnly = /iPhone|iPad|iPod/.test(ua) || (/Safari/.test(ua) && !/Chrome|Chromium|Android|Firefox/.test(ua));
+        if (webkitOnly) {
+          if (navigator.storage && typeof navigator.storage.getDirectory === "function") {
+            navigator.storage.getDirectory().then(function () { r(false); }).catch(function (e) { r(String(e && e.message || e).indexOf("unknown transient reason") >= 0); });
+          } else { try { window.openDatabase(null, null, null, null); r(false); } catch (e) { r(true); } }
+          return;
+        }
+        if (/Firefox/.test(ua)) {
+          if (navigator.storage && typeof navigator.storage.getDirectory === "function") navigator.storage.getDirectory().then(function () { r(false); }).catch(function () { r(true); });
+          else r(navigator.serviceWorker === undefined);
+          return;
+        }
+        var lim = (window.performance && performance.memory && performance.memory.jsHeapSizeLimit) || 1073741824;
+        if (navigator.webkitTemporaryStorage && navigator.webkitTemporaryStorage.queryUsageAndQuota) {
+          navigator.webkitTemporaryStorage.queryUsageAndQuota(function (u, q) { r(Math.round(q / 1048576) < Math.round(lim / 1048576) * 2); }, function () { r(false); });
+        } else if (navigator.storage && navigator.storage.estimate) {
+          navigator.storage.estimate().then(function (e) { r(e && e.quota && Math.round(e.quota / 1048576) < Math.round(lim / 1048576) * 2); }).catch(function () { r(false); });
+        } else r(false);
+      } catch (e) { r(false); }
+    });
+  }
+  function qrBestPosition(ok, fail, progress) {
+    var best = null, done = false, t0 = Date.now(), id = null, tm = null, lastErr = null;
+    var iv = null;
+    function finish() { if (done) return; done = true; if (id != null) navigator.geolocation.clearWatch(id); clearTimeout(tm); clearInterval(iv); if (best) ok(best); else fail(lastErr || { code: 3 }); }
+    function check() { if (!best || done) return; var a = best.coords.accuracy, el2 = Date.now() - t0; if (a <= 60 || (el2 > 4000 && a <= 150) || (el2 > 9000 && a <= 400) || (el2 > 6000 && a >= 1000)) finish(); }
+    iv = setInterval(check, 1000);
+    try {
+      id = navigator.geolocation.watchPosition(function (p) {
+        if (!best || p.coords.accuracy < best.coords.accuracy) best = p;
+        if (progress) progress(best.coords.accuracy);
+        check();
+      }, function (e) { lastErr = e; if (e && e.code === 1) { best = null; finish(); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    } catch (e) { lastErr = e; }
+    tm = setTimeout(finish, 15000);
+  }
+  function qrTokGet() { var t = lsGet("bt_qrdev"); if (!t) { var m = document.cookie.match(/(?:^|;\s*)bt_qrdev=([a-f0-9]+)/); if (m) { t = m[1]; lsSet("bt_qrdev", t); } } return t; }
+  function qrTokSet(t) { lsSet("bt_qrdev", t); try { document.cookie = "bt_qrdev=" + t + "; max-age=315360000; path=/; SameSite=Lax; Secure"; } catch (e) {} }
+  function qrSiteOf(rows) {
+    var best = null;
+    (rows || []).forEach(function (t) {
+      var n = String(t.name || ""); if (n.indexOf(QR_SITE) !== 0) return;
+      var p = n.slice(QR_SITE.length).split("|");
+      var s = { id: t.id, lat: +p[0], lng: +p[1], r: +p[2] || 250, by: p[3] || "", at: t.created_at || "" };
+      if (isFinite(s.lat) && isFinite(s.lng) && (!best || String(s.at) > String(best.at))) best = s;
+    });
+    return best;
+  }
+  function qrDevsOf(rows, pid) {
+    var pre = QR_DEV + pid + "##";
+    return (rows || []).filter(function (t) { return String(t.name || "").indexOf(pre) === 0; }).map(function (t) { return { id: t.id, tok: String(t.name).slice(pre.length), created: t.created_at || "" }; });
+  }
+  function qrDevOwner(rows, tok) {
+    var own = null;
+    (rows || []).forEach(function (t) { var n = String(t.name || ""); if (n.indexOf(QR_DEV) !== 0) return; var v = n.slice(QR_DEV.length), i = v.indexOf("##"); if (i > 0 && v.slice(i + 2) === tok) own = v.slice(0, i); });
+    return own;
+  }
+  function qrRand(n) { var a = new Uint8Array(n || 8); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return ("0" + b.toString(16)).slice(-2); }).join(""); }
+  function qrDist(a1, o1, a2, o2) {
+    var R = 6371000, r = Math.PI / 180, dA = (a2 - a1) * r, dO = (o2 - o1) * r;
+    var h = Math.sin(dA / 2) * Math.sin(dA / 2) + Math.cos(a1 * r) * Math.cos(a2 * r) * Math.sin(dO / 2) * Math.sin(dO / 2);
+    return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+  }
+  function qrParse(a) {
+    var s = String(a.summary || ""), i = s.indexOf("||"); if (i < 0) return null;
+    try { var j = JSON.parse(s.slice(i + 2)); j.kind = a.action; j.at = j.t || a.at; j.logId = a.id; return j; } catch (e) { return null; }
+  }
+  function qrLocalDate(iso) { var d = new Date(iso); var o = d.getTimezoneOffset(); return new Date(d.getTime() - o * 60000).toISOString().slice(0, 10); }
+  function qrHM(iso) { var d = new Date(iso); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+  function qrAt(date, hm) { var p = date.split("-"), h = hm.split(":"); return new Date(+p[0], +p[1] - 1, +p[2], +h[0], +h[1]); }
+  function qrGuessShift(iso) { var d = new Date(iso), m = d.getHours() * 60 + d.getMinutes(); return (m >= 405 && m < 1200) ? "gunduz" : "gece"; }
+  function qrScanParams() { try { var u = new URLSearchParams(location.search), p = u.get("qr"); return (p === "giris" || p === "cikis") ? { dir: p, test: u.get("t") || "", nogeo: u.get("konum") === "0" } : null; } catch (e) { return null; } }
+  function qrTestKey(rows) { var k = null; (rows || []).forEach(function (t) { var n = String(t.name || ""); if (n.indexOf(QR_TEST) === 0) k = n.slice(QR_TEST.length); }); return k; }
+  function fmtDur(m) { m = Number(m) || 0; if (!m) return "—"; var h = Math.floor(m / 60), mm = m % 60; return (h ? h + "s " : "") + (mm ? mm + "dk" : (h ? "" : "0dk")); }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function el(tag, attrs, children) {
+    var e = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      if (k === "class") e.className = attrs[k];
+      else if (k === "html") e.innerHTML = attrs[k];
+      else if (k === "text") e.textContent = attrs[k];
+      else if (k.slice(0, 2) === "on" && typeof attrs[k] === "function") e.addEventListener(k.slice(2), attrs[k]);
+      else if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+    }
+    if (children != null) (Array.isArray(children) ? children : [children]).forEach(function (c) {
+      if (c == null) return; e.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    });
+    return e;
+  }
+  var CFG = { url: ["https://", "ctdktnaotjdeonajhcut", ".supabase", ".co"].join(""), key: ["sb", "publishable_bfd5O0ONXDHxDsqbcrZEtw_yWyKy-pC"].join("_") };
+  var QR_SITE = "##QRSITE##", QR_TOL = "##QRTOL##", QR_TEST = "##QRTEST##", QR_DEV = "##QRDG##", QR_PK = "##QRPG##", QR_PASSKEY_ALL = true, QR_MAX_DEV = 5, QR_ACC_MAX = 150;
+  var QR_DEFAULT_SITE = { lat: 38.48085, lng: 27.06708, r: 300 };
+  var SHIFTS = { gunduz: { end: "18:00" }, gece: { end: "07:30" } };
+  function Q(t) { this.t = t; this.q = []; this.m = "GET"; this.b = null; this.ret = false; }
+  Q.prototype = {
+    select: function (c) { if (this.m === "GET") this.q.push("select=" + encodeURIComponent(c || "*")); else { this.ret = true; this.q.push("select=" + encodeURIComponent(c)); } return this; },
+    insert: function (b) { this.m = "POST"; this.b = b; return this; }, "delete": function () { this.m = "DELETE"; return this; },
+    f: function (k, o, v) { this.q.push(k + "=" + o + "." + encodeURIComponent(v)); return this; },
+    eq: function (k, v) { return this.f(k, "eq", v); }, gte: function (k, v) { return this.f(k, "gte", v); },
+    like: function (k, v) { return this.f(k, "like", v); }, ilike: function (k, v) { return this.f(k, "ilike", v); },
+    "in": function (k, a) { return this.f(k, "in", "(" + a.join(",") + ")"); },
+    then: function (ok, no) {
+      var me = this, ac = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ac) ac.abort(); }, 9000);
+      return fetch(CFG.url + "/rest/v1/" + this.t + (this.q.length ? "?" + this.q.join("&") : ""), { method: this.m, cache: "no-store", signal: ac ? ac.signal : undefined,
+        headers: { apikey: CFG.key, Authorization: "Bearer " + CFG.key, "Content-Type": "application/json", Prefer: this.ret ? "return=representation" : "return=minimal" }, body: this.b ? JSON.stringify(this.b) : undefined })
+        .then(function (r) { return r.text().then(function (x) { var d = null; try { d = x ? JSON.parse(x) : null; } catch (e) {} return r.ok ? { data: d, error: null } : { data: null, error: d || { message: "HTTP " + r.status } }; }); })
+        .catch(function (e) { return { data: null, error: { message: String(e && e.message || e), net: true } }; })
+        .then(function (r) { clearTimeout(tm); return r; }).then(ok, no);
+    }
+  };
+  var SB = { from: function (t) { return new Q(t); } };
+  function loadBase() {
+    var old = null; try { old = JSON.parse(lsGet("bt_qr_base") || "null"); } catch (e) {}
+    var net = Promise.all([SB.from("personnel").select("id,name,sicil,active"), SB.from("tasks").select("id,name,created_at").like("name", "##QR%")]).then(function (r) {
+      if (!r[0].error && !r[1].error) lsSet("bt_qr_base", JSON.stringify([r[0].data, r[1].data])); return r; });
+    function cached() { return [{ data: old[0] }, { data: old[1] }]; }
+    if (!old) return net;
+    return Promise.race([net.then(function (r) { return r[0].error || r[1].error ? cached() : r; }), new Promise(function (ok) { setTimeout(function () { ok(cached()); }, 3500); })]);
+  }
+  function saveBase(p, r) { lsSet("bt_qr_base", JSON.stringify([p, r])); }
+  function idb() { return new Promise(function (ok, no) { var r = indexedDB.open("bt_qr", 1); r.onupgradeneeded = function () { r.result.createObjectStore("kv"); }; r.onsuccess = function () { ok(r.result); }; r.onerror = no; }); }
+  function idbSet(a) { try { idb().then(function (d) { d.transaction("kv", "readwrite").objectStore("kv").put(a, "pend"); }).catch(function () {}); } catch (e) {} }
+  function bgSync() { try { navigator.serviceWorker.ready.then(function (r) { if (r.sync) return r.sync.register("qr"); }).catch(function () {}); } catch (e) {} }
+  function showQrScan(prm) {
+    var dir = prm.dir, isIn = dir === "giris", COL = isIn ? "#15803d" : "#b91c1c", WORD = isIn ? "GİRİŞ" : "ÇIKIŞ";
+    var c = document.getElementById("content"); c.innerHTML = "";
+    var card = el("div", { class: "card", style: "max-width:460px;margin:16px auto" });
+    var body = el("div", { class: "card-body", style: "text-align:center" });
+    body.appendChild(el("div", { style: "font-size:40px;font-weight:900;letter-spacing:2px;color:" + COL + ";margin:4px 0" }, WORD));
+    var clock = el("div", { style: "font-size:30px;font-weight:800;margin:0 0 10px;font-variant-numeric:tabular-nums" }, qrHM(new Date().toISOString()));
+    var who = el("div", { style: "font-size:18px;font-weight:700;margin-bottom:6px" }, "Yükleniyor…");
+    var area = el("div", { style: "margin:10px 0" });
+    var msg = el("div", { style: "font-size:16px;margin:12px 0;min-height:24px;line-height:1.45" });
+    body.appendChild(clock); body.appendChild(who); body.appendChild(area); body.appendChild(msg);
+    var calm = el("div", { style: "display:none;font-size:15px;line-height:1.45;margin:10px 0;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--ok) 12%,transparent);color:var(--ink)" }); body.appendChild(calm);
+    function calmOn() { calm.textContent = "Endişelenme: bu denemen saatiyle (" + qrHM(new Date().toISOString()) + ") sisteme kaydedildi. Yine de yeşil ✓ için tekrar dene."; calm.style.display = ""; }
+    body.appendChild(el("div", { style: "font-size:12px;color:var(--ink-faint);margin-top:10px;line-height:1.5" }, "Konum (GPS) açık olmalı ve iş yeri alanında bulunmalısın. Konum yalnızca okuttuğun anda bir kez alınır."));
+    card.appendChild(body); c.appendChild(card);
+    setInterval(function () { clock.textContent = qrHM(new Date().toISOString()); }, 15000);
+    function say(t, bad, big) { msg.style.color = bad ? "var(--danger)" : "var(--ok)"; msg.style.fontWeight = "700"; msg.style.fontSize = big ? "20px" : "16px"; msg.textContent = t; }
+    function info(t) { msg.style.color = "var(--ink-soft)"; msg.style.fontWeight = "400"; msg.style.fontSize = "15px"; msg.textContent = t; }
+    var cfg = CFG, sb = SB;
+    var tok = qrTokGet(); if (!tok) { tok = qrRand(12); qrTokSet(tok); } else qrTokSet(tok);
+    var people = [], rows = [], site = null, P = null, busy = false, ownerP = null, otherFlag = "", isTest = false, usePk = false, regFlag = "", devInfo = "";
+    var opened = Date.now(), finished = false, lastWhy = "", triedP = null, noted = {};
+    function note(why, late) {
+      if (isTest || prm.test) return; lastWhy = why; var k = why; if (noted[k]) return; noted[k] = 1;
+      var q = P || triedP || ownerP, j = { pid: q ? q.id : "", name: q ? q.name : "", dir: dir, dev: devInfo, t: new Date().toISOString(), why: why };
+      var row = { user_name: q ? q.name : "Tanınmayan telefon", action: "qr-deneme", entity: "qr", summary: (q ? q.name : "Tanınmayan telefon") + " · " + WORD + " tamamlanmadı · " + why + " ||" + JSON.stringify(j), at: j.t };
+      try {
+        if (late) fetch(cfg.url.replace(/\/+$/, "") + "/rest/v1/audit_log", { method: "POST", keepalive: true, headers: { apikey: cfg.key, Authorization: "Bearer " + cfg.key, "Content-Type": "application/json" }, body: JSON.stringify(row) }).catch(function () {});
+        else {
+          var keep = function () { pendSet(pendGet().concat([row])); };
+          sb.from("audit_log").insert(row).then(function (r) { if (r && r.error) keep(); else if (!finished) calmOn(); }, keep);
+        }
+      } catch (e) {}
+    }
+    window.addEventListener("pagehide", function () { if (!finished && !lastWhy && Date.now() - opened > 3000) note("sayfa açıldı, okutma bitirilmeden kapatıldı", true); });
+    var PEND = "bt_qr_pend";
+    function pendGet() { try { return JSON.parse(lsGet(PEND) || "[]"); } catch (e) { return []; } }
+    function pendSet(a) { lsSet(PEND, JSON.stringify(a)); idbSet(a); }
+    function redLog(row) { sb.from("audit_log").insert(row).then(function (r) { if (r && r.error) { pendSet(pendGet().concat([row])); bgSync(); } calmOn(); }); }
+    var flushing = false;
+    function flush(cb) {
+      var a = pendGet(); if (!a.length || flushing || navigator.onLine === false) { if (cb) cb(0); return; } flushing = true;
+      var row = a[0];
+      function end(n) { flushing = false; if (cb) cb(n); }
+      sb.from("audit_log").select("id").eq("action", row.action).eq("user_name", row.user_name).eq("at", row.at).then(function (r) {
+        if (!r || r.error) { end(0); return; }
+        if (r.data && r.data.length) { pendSet(pendGet().slice(1)); flushing = false; flush(cb); return; }
+        sb.from("audit_log").insert(row).then(function (x) { if (!x || x.error) { end(0); return; } pendSet(pendGet().slice(1)); flushing = false; if (pendGet().length) flush(cb); else end(1); }, function () { end(0); });
+      }, function () { end(0); });
+    }
+    qrDeviceInfo().then(function (d) { devInfo = d; }).catch(function () {});
+    ((prm.test || QR_PASSKEY_ALL) ? Promise.resolve(false) : qrIsPrivate()).then(function (priv) {
+      if (!priv) return beginScan();
+      who.textContent = "";
+      say("Gizli (özel) sekmede okutma yapılamaz.", true, true);
+      area.innerHTML = "";
+      area.appendChild(el("div", { style: "font-size:15px;line-height:1.6;text-align:left;padding:8px 4px" }, [
+        el("b", {}, "Ne yapmalısın?"), el("br"),
+        document.createTextNode("iPhone (Safari): alttaki sekmeler düğmesine bas → \"Özel\" yerine normal sekmeye geç → QR'ı kamerayla tekrar okut."), el("br"),
+        document.createTextNode("Android (Chrome): gizli sekmeyi kapat → QR'ı kamerayla tekrar okut.")]));
+    });
+    function beginScan() {
+    loadBase().then(function (res) {
+      people = (res[0].data || []).filter(function (p) { return p.active !== false; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "tr"); });
+      if (res[0].error || res[1].error) throw new Error("net");
+      rows = res[1].data || []; site = qrSiteOf(rows) || QR_DEFAULT_SITE;
+      ownerP = null; calm.style.display = "none"; flush();
+      if (prm.test) {
+        if (qrTestKey(rows) !== prm.test) { who.textContent = ""; say("Test bağlantısı kapalı ya da geçersiz.", true); return; }
+        people = [{ id: "test-yasin", name: "TEST", sicil: "819", active: true }]; isTest = true;
+        if (prm.nogeo) { P = people[0]; who.textContent = P.name; record(); return; }
+      }
+      if (isTest || QR_PASSKEY_ALL) { usePk = true; pkStart(); return; }
+      var owner = qrDevOwner(rows, tok);
+      P = owner ? people.filter(function (p) { return String(p.id) === String(owner); })[0] : null;
+      if (P) { ownerP = P; who.textContent = P.name; record(); }
+      else if (owner) { who.textContent = ""; say("Bu telefon pasif bir personele tanımlı. Ustabaşına haber ver.", true); }
+      else register();
+    }).catch(function () {
+      note("sunucuya ulaşılamadı (internet)");
+      who.textContent = ""; say("Sunucuya ulaşılamadı. İnternetini kontrol et (Wi-Fi / mobil veri değiştir) ve tekrar dene.", true); area.innerHTML = "";
+      area.appendChild(el("button", { class: "btn", style: "width:100%;font-size:18px;padding:14px;background:" + COL + ";color:#fff;border-color:" + COL, onclick: function () { area.innerHTML = ""; msg.textContent = ""; who.textContent = "Yükleniyor…"; beginScan(); } }, "Tekrar dene"));
+    });
+    }
+    function pkStart() {
+      var can = window.PublicKeyCredential && navigator.credentials && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable
+        ? PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(function () { return false; }) : Promise.resolve(false);
+      can.then(function (ok) {
+        if (!ok) return legacyStart();
+        var ow = qrDevOwner(rows, tok), op = ow && people.filter(function (x) { return String(x.id) === String(ow); })[0];
+        if (op && !qrPkRows(rows).some(function (x) { return String(x.pid) === String(op.id); })) { usePk = false; P = op; ownerP = op; who.textContent = op.name; record(); return; }
+        pkUI();
+      });
+    }
+    function legacyStart() {
+      usePk = false;
+      qrIsPrivate().then(function (priv) {
+        if (priv) { who.textContent = ""; say("Gizli (özel) sekmede okutma yapılamaz. Normal sekmeye geçip tekrar okut.", true, true); return; }
+        var owner = qrDevOwner(rows, tok);
+        P = owner ? people.filter(function (p) { return String(p.id) === String(owner); })[0] : null;
+        if (P) { ownerP = P; who.textContent = P.name; record(); }
+        else if (owner) { who.textContent = ""; say("Bu telefon listede olmayan birine tanımlı. Ustabaşına haber ver.", true); }
+        else register();
+      });
+    }
+    function pkUI() {
+      who.textContent = "";
+      area.innerHTML = "";
+      var all = qrPkRows(rows);
+      var go = el("button", { class: "btn", style: "width:100%;font-size:19px;padding:16px;margin:4px 0 10px;background:" + COL + ";color:#fff;border-color:" + COL }, "🔐 Telefon kilidiyle " + WORD);
+      go.addEventListener("click", function () { pkGet(); });
+      if (all.length) area.appendChild(go);
+      var first = el("div", { style: "margin-top:6px;text-align:left" });
+      var sel = el("select", { style: "width:100%;font-size:17px;padding:10px;margin:6px 0" }, [el("option", { value: "" }, "— Adını seç —")].concat(people.map(function (p) { return el("option", { value: String(p.id) }, p.name); })));
+      var sic = el("input", { type: "tel", inputmode: "numeric", placeholder: "Sicil numaran", autocomplete: "off", style: "width:100%;font-size:17px;padding:10px;margin:6px 0;box-sizing:border-box" });
+      var reg = el("button", { class: "btn accent", style: "width:100%;font-size:17px;padding:13px;margin-top:4px" }, "Telefonumu tanımla ve " + WORD + " yap");
+      first.appendChild(el("div", { style: "font-size:14px;color:var(--ink-soft);text-align:center" }, all.length ? "İlk kez mi okutuyorsun?" : "İlk okutma: adını seç, sicilini gir; telefonun kilidiyle (Face ID, parmak izi ya da ekran şifresi) onayla. Bir kere yapılır."));
+      first.appendChild(sel); first.appendChild(sic); first.appendChild(reg);
+      area.appendChild(first);
+      reg.addEventListener("click", function () {
+        var p = people.filter(function (x) { return String(x.id) === sel.value; })[0];
+        if (!p) { say("Önce adını seç.", true); return; }
+        triedP = p;
+        if (p.sicil && String(sic.value).trim() !== String(p.sicil).trim()) { say("Sicil numarası uyuşmuyor.", true); note("sicil numarası yanlış girildi"); return; }
+        if (all.some(function (x) { return String(x.pid) === String(p.id); })) { say(p.name + " adına telefon tanımlı. Kendi telefonundaysan üstteki \"🔐 Telefon kilidiyle " + WORD + "\" düğmesine bas. Telefonun değiştiyse ustabaşına söyle.", true); return; }
+        if (qrDevsOf(rows, p.id).some(function (d) { return d.tok !== tok; })) { say(p.name + " adına başka bir telefon tanımlı. Kendi telefonunla okut; telefonun değiştiyse ustabaşına söyle.", true); return; }
+        pkCreate(p, all);
+      });
+    }
+    function fallbackBtn() {
+      var b = el("button", { class: "btn ghost", style: "width:100%;font-size:15px;padding:12px;margin-top:10px" }, "Olmuyor mu? Adını seçip sicil numaranla devam et");
+      b.addEventListener("click", function () { msg.textContent = ""; usePk = false; register(false, true); });
+      area.appendChild(b);
+    }
+    function pkGet() {
+      var all = qrPkRows(rows);
+      info("Telefon kilidi onayı bekleniyor (Face ID / parmak izi / ekran şifresi)…");
+      navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname, userVerification: "required", timeout: 60000,
+        allowCredentials: all.map(function (x) { return { type: "public-key", id: qrB64d(x.cred) }; }) } })
+      .then(function (cred) {
+        var id = qrB64e(cred.rawId), row = all.filter(function (x) { return x.cred === id; })[0];
+        var p = row && people.filter(function (x) { return String(x.id) === String(row.pid); })[0];
+        if (!p) { say(row ? "Bu telefon bu listede olmayan birine tanımlı." : "Bu telefon tanınmadı.", true); note("telefon tanınmadı"); return; }
+        P = p; who.textContent = p.name; area.innerHTML = ""; record();
+      }).catch(function (e) {
+        say(e && e.name === "NotAllowedError" ? "Onay verilmedi ya da bu telefonda tanımlı kayıt bulunamadı. İlk kezse aşağıdan adını seç." : "Telefon tanınamadı.", true);
+        note("telefon kilidi onayı verilmedi");
+        if (!area.querySelector(".qr-fb")) { fallbackBtn(); var lb = area.lastChild; if (lb) lb.className += " qr-fb"; }
+      });
+    }
+    function pkCreate(p, all) {
+      info("Telefon kilidi onayı bekleniyor (Face ID / parmak izi / ekran şifresi)…");
+      navigator.credentials.create({ publicKey: {
+        challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: "Bakım Takip QR", id: location.hostname },
+        user: { id: new TextEncoder().encode(String(p.id)), name: p.name, displayName: p.name },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: "platform", residentKey: "required", userVerification: "required" },
+        excludeCredentials: all.map(function (x) { return { type: "public-key", id: qrB64d(x.cred) }; }),
+        attestation: "none", timeout: 60000 } })
+      .then(function (cred) {
+        var id = qrB64e(cred.rawId);
+        var oldDev = qrDevsOf(rows, p.id).filter(function (d) { return d.tok === tok; }).map(function (d) { return sb.from("tasks").delete().eq("id", d.id); });
+        return Promise.all([sb.from("tasks").insert({ name: QR_PK + p.id + "##" + id }),
+          sb.from("audit_log").insert({ user_name: p.name, action: "qr-cihaz-kayit", entity: "qr", summary: p.name + " QR yoklama için telefonunu tanımladı (telefon kilidi)" + (devInfo ? " · " + devInfo : ""), at: new Date().toISOString() })].concat(oldDev))
+          .then(function (rs) { if (rs[0] && rs[0].error) throw new Error(rs[0].error.message); rows.push({ name: QR_PK + p.id + "##" + id }); saveBase(people, rows); P = p; who.textContent = p.name + " — ✓ telefonun tanımlandı"; area.innerHTML = ""; record(); });
+      }).catch(function (e) {
+        if (e && e.name === "InvalidStateError") say("Bu telefonda zaten başka biri adına kayıt var. Bir telefona tek kişi tanımlanabilir — kendi telefonunla okut.", true);
+        else { say(e && e.name === "NotAllowedError" ? "Telefon kilidiyle tanımlama yapılamadı." : "Tanımlanamadı.", true); note("telefon tanımlanamadı"); fallbackBtn(); }
+      });
+    }
+    function register(other, fallback) {
+      who.textContent = other ? "Kendi adını seç" : "Adını seç";
+      var sel = el("select", { style: "width:100%;font-size:17px;padding:10px;margin:6px 0" }, [el("option", { value: "" }, "— Adını seç —")].concat(people.map(function (p) { return el("option", { value: String(p.id) }, p.name); })));
+      var sic = el("input", { type: "tel", inputmode: "numeric", placeholder: "Sicil numaran", autocomplete: "off", style: "width:100%;font-size:17px;padding:10px;margin:6px 0;box-sizing:border-box" });
+      var btn = el("button", { class: "btn accent", style: "width:100%;font-size:18px;padding:14px;margin-top:6px" }, WORD + " yap");
+      var mine = el("input", { type: "checkbox", style: "width:20px;height:20px;vertical-align:middle;margin-right:8px" });
+      area.innerHTML = ""; area.appendChild(sel); area.appendChild(sic);
+      if (other) area.appendChild(el("label", { style: "display:block;text-align:left;font-size:15px;margin:8px 2px" }, [mine, document.createTextNode("Bu telefon benim (bundan sonra beni tanısın)")]));
+      area.appendChild(btn);
+      btn.addEventListener("click", function () {
+        var p = people.filter(function (x) { return String(x.id) === sel.value; })[0];
+        if (!p) { say("Önce adını seç.", true); return; }
+        triedP = p;
+        if (p.sicil && String(sic.value).trim() !== String(p.sicil).trim()) { say("Sicil numarası uyuşmuyor.", true); note("sicil numarası yanlış girildi"); return; }
+        var hasPk = qrPkRows(rows).some(function (x) { return String(x.pid) === String(p.id); }), hasDev = qrDevsOf(rows, p.id).some(function (d) { return d.tok !== tok; });
+        if (hasPk || hasDev) {
+          say(p.name + " adına tanımlı bir telefon var." + (hasPk ? " Bu telefon seninse aşağıdaki düğmeyle telefon kilidini onayla." : " Kendi telefonunla okut.") + " Telefonun değiştiyse ustabaşına söyle.", true);
+          if (hasPk && window.PublicKeyCredential && !area.querySelector(".qr-pkb")) {
+            var pb = el("button", { class: "btn qr-pkb", style: "width:100%;font-size:18px;padding:14px;margin-top:8px;background:" + COL + ";color:#fff;border-color:" + COL }, "🔐 Bu telefon benim — telefon kilidiyle " + WORD);
+            pb.addEventListener("click", function () { usePk = true; pkGet(); });
+            area.appendChild(pb);
+          }
+          return;
+        }
+        regFlag = "";
+        btn.disabled = true;
+        if (other && !mine.checked) {
+          P = p; otherFlag = ownerP ? "başkasının telefonundan okuttu (telefon: " + ownerP.name + ")" : ""; who.textContent = p.name; area.innerHTML = ""; record();
+        } else bind(p);
+      });
+    }
+    function bind(p) {
+      info("Kaydediliyor…");
+      var ops = [sb.from("tasks").insert({ name: QR_DEV + p.id + "##" + tok })];
+      rows.filter(function (t) { var n = String(t.name || ""); return n.indexOf(QR_DEV) === 0 && n.slice(-tok.length - 2) === "##" + tok; }).forEach(function (t) { ops.push(sb.from("tasks").delete().eq("id", t.id)); });
+      var keep = qrDevsOf(rows, p.id).sort(function (a, b) { return String(a.created || a.id).localeCompare(String(b.created || b.id)); });
+      while (keep.length >= QR_MAX_DEV) { var old = keep.shift(); ops.push(sb.from("tasks").delete().eq("id", old.id)); }
+      ops.push(sb.from("audit_log").insert({ user_name: p.name, action: "qr-cihaz-kayit", entity: "qr", summary: p.name + " QR yoklama için telefonunu tanımladı" + (devInfo ? " · " + devInfo : ""), at: new Date().toISOString() }));
+      Promise.all(ops).then(function (rs) {
+        if (rs[0] && rs[0].error) { say("Kaydedilemedi, tekrar dene.", true); register(); return; }
+        rows.push({ name: QR_DEV + p.id + "##" + tok }); saveBase(people, rows);
+        P = p; who.textContent = p.name; area.innerHTML = ""; record();
+      }).catch(function () { say("Kaydedilemedi, tekrar dene.", true); register(); });
+    }
+    function record(d, forced) {
+      d = d || dir; var W = d === "giris" ? "GİRİŞ" : "ÇIKIŞ";
+      if (busy || !P) return; busy = true;
+      area.innerHTML = ""; info("Kontrol ediliyor…");
+      sb.from("audit_log").select("id,action,summary,at").in("action", ["qr-giris", "qr-cikis", "qr-duzelt"]).ilike("summary", "%" + P.id + "%").gte("at", new Date(Date.now() - 20 * 3600000).toISOString()).then(function (r) {
+        if (r && r.error) forced = true;
+        var all0 = ((r && r.data) || []).concat(pendGet().filter(function (x) { return /^qr-(giris|cikis)$/.test(x.action) && String(x.summary).indexOf(P.id) >= 0; })), fix = {};
+        all0.filter(function (x) { return x.action === "qr-duzelt"; }).sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); }).forEach(function (x) { var jj = qrParse(x); if (jj && jj.target != null) { if (jj.op === "geri") delete fix[String(jj.target)]; else fix[String(jj.target)] = jj.op; } });
+        var evs = all0.filter(function (x) { return x.action !== "qr-duzelt" && fix[String(x.id)] !== "iptal"; }).map(function (x) { return fix[String(x.id)] === "cevir" ? { action: x.action === "qr-giris" ? "qr-cikis" : "qr-giris", at: x.at, summary: x.summary } : x; })
+          .sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); }), last = evs.length ? evs[evs.length - 1] : null;
+        var recent = evs.filter(function (x) { return Date.now() - new Date(x.at) < 15 * 60000; }).length;
+        if (recent >= 4) { busy = false; note("çok sık okuttu"); say("Çok sık okuttun — bu okutma kaydedilmedi. Gerçekten " + (d === "giris" ? "giriyorsan" : "çıkıyorsan") + " biraz sonra tekrar okut.", true, true); return; }
+        if (last && last.action === "qr-" + d && (Date.now() - new Date(last.at)) < 10 * 60000) { busy = false; finished = true; say("✓ " + W + " zaten kaydedildi (" + qrHM(last.at) + "). Tekrar okutmana gerek yok.", false, true); return; }
+        if (!forced) {
+          if (d === "giris" && last && last.action === "qr-giris" && (Date.now() - new Date(last.at)) < 14 * 3600000) { busy = false; ask("Zaten GİRİŞ yapmışsın (" + qrHM(last.at) + "). İşten çıkıyorsan ÇIKIŞ olarak kaydedelim mi?", "cikis", d); return; }
+          if (d === "cikis" && (!last || last.action === "qr-cikis")) { busy = false; ask(last ? "Son kaydın ÇIKIŞ (" + qrHM(last.at) + "). İşe geri döndüysen GİRİŞ olarak kaydedelim mi?" : "Bugün GİRİŞ kaydın yok. İşe geliyorsan GİRİŞ olarak kaydedelim mi?", "giris", d); return; }
+        }
+        info("Konum alınıyor…");
+        if (!navigator.geolocation) { busy = false; say("Bu telefonda konum alınamıyor.", true); return; }
+        qrBestPosition(function (pos) {
+          var cd = pos.coords, acc = Math.round(cd.accuracy || 9999), dist = qrDist(site.lat, site.lng, cd.latitude, cd.longitude);
+          if (isTest && !prm.nogeo) { dist = 0; acc = Math.min(acc, 20); cd = { latitude: site.lat, longitude: site.lng, accuracy: acc }; }
+          var flags = (otherFlag ? [otherFlag] : []).concat(regFlag ? [regFlag] : []);
+          var j = { pid: P.id, name: P.name, sicil: P.sicil || "", dir: d, dev: devInfo, t: new Date().toISOString(), lat: +cd.latitude.toFixed(5), lng: +cd.longitude.toFixed(5), acc: acc, dist: dist, flags: flags };
+          if (isTest && prm.nogeo) flags.push("TEST — konum " + (dist >= 1000 ? (dist / 1000).toFixed(1) + " km" : dist + " m") + (dist > site.r + Math.min(acc, QR_ACC_MAX) ? " (gerçekte alan dışı → reddedilirdi)" : " (alan içi)"));
+          var tolR = (qrTolOf(rows, P.id) || {}).m || 0, rEff = Math.max(site.r, tolR);
+          if (tolR && dist <= tolR) flags.push("geniş konum toleransı (" + tolR + " m)");
+          if (!(isTest && prm.nogeo) && acc >= 1000 && !(tolR && dist <= tolR)) {
+            redLog({ user_name: P.name, action: "qr-red", entity: "qr", summary: P.name + " · " + W.toLocaleLowerCase("tr") + " reddedildi · konum çok kaba (±" + acc + " m) ||" + JSON.stringify(j), at: j.t });
+            busy = false; finished = true; retryBtn();
+            say(W + " kaydedilmedi: telefon sadece YAKLAŞIK konum veriyor (±" + (acc >= 1000 ? (acc / 1000).toFixed(1) + " km" : acc + " m") + ").", true, true);
+            var ua2 = navigator.userAgent || "", st2 = /iPhone|iPad|iPod/.test(ua2)
+              ? ["iPhone Ayarlar → Gizlilik ve Güvenlik → Konum Servisleri → " + (/CriOS/.test(ua2) ? "Chrome" : "Safari Web Siteleri") + " → \"Tam Konum\" düğmesini AÇ.", "Buraya dön, \"Tekrar dene\"ye bas."]
+              : ["Telefon Ayarlar → Uygulamalar → (okuttuğun tarayıcı, ör. Chrome) → İzinler → Konum → \"Hassas konum kullan\" düğmesini AÇ.", "Telefonun konumu (GPS) açık olsun; Ayarlar → Konum → \"Google Konum Doğruluğu\" açık olsun.", "Buraya dön, \"Tekrar dene\"ye bas."];
+            area.appendChild(el("div", { style: "text-align:left;font-size:15px;line-height:1.55;margin-top:12px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px" },
+              [el("b", {}, "Ne yapmalısın?")].concat(st2.map(function (t, i) { return el("div", { style: "margin-top:4px" }, (i + 1) + ". " + t); }))));
+            return;
+          }
+          if (!(isTest && prm.nogeo) && dist > rEff + Math.min(acc, 300)) {
+            redLog({ user_name: P.name, action: "qr-red", entity: "qr", summary: P.name + " · " + W.toLocaleLowerCase("tr") + " reddedildi · iş yerine " + dist + " m ||" + JSON.stringify(j), at: j.t });
+            busy = false; finished = true; retryBtn();
+            say("Okutma kabul edilmedi: iş yeri alanında değilsin (" + (dist >= 1000 ? (dist / 1000).toFixed(1) + " km" : dist + " m") + " uzakta).", true);
+            return;
+          }
+          if (dist > rEff && !(isTest && prm.nogeo)) flags.push("alan sınırında (" + dist + " m)");
+          if (acc > QR_ACC_MAX) flags.push("konum belirsiz (±" + acc + " m)");
+          var evRow = { user_name: P.name, action: "qr-" + d, entity: "qr",
+            summary: P.name + " · " + W + " " + qrHM(j.t) + " · " + dist + " m" + (flags.length ? " · " + flags.join(", ") : "") + " ||" + JSON.stringify(j), at: j.t };
+          sb.from("audit_log").insert(evRow).select("id")
+          .then(function (res) { return res; }, function (e) { return { error: e || {} }; })
+          .then(function (res) {
+            busy = false;
+            if (res && res.error) {
+              j.flags = flags.concat(["internet yoktu, sonradan gönderildi"]); evRow.summary = P.name + " · " + W + " " + qrHM(j.t) + " · " + dist + " m · " + j.flags.join(", ") + " ||" + JSON.stringify(j);
+              pendSet(pendGet().concat([evRow])); bgSync(); finished = true; msg.style.whiteSpace = "pre-line"; calm.style.display = "none"; area.innerHTML = "";
+              say("✓ " + P.name + " · " + W + " " + qrHM(j.t) + " telefonuna yazıldı.\nİnternet çekmiyor; çekince kendiliğinden gönderilecek. Sayfayı kapatabilirsin.", false, true);
+              var iv = setInterval(function () { flush(function () { if (!pendGet().length) { clearInterval(iv); say("✓ " + P.name + " · " + W + " kaydedildi — " + qrHM(j.t), false, true); } }); }, 10000);
+              return;
+            }
+            finished = true; calm.style.display = "none";
+            var lastIn = evs.filter(function (x) { return x.action === "qr-giris"; }).pop(), shEnd = null;
+            if (lastIn) { var _sd = qrLocalDate(lastIn.at), _sg = qrGuessShift(lastIn.at); shEnd = qrAt(_sd, SHIFTS[_sg].end); if (_sg === "gece" && shEnd <= new Date(lastIn.at)) shEnd = new Date(shEnd.getTime() + 86400000); }
+            var inShift = shEnd && new Date(j.t) < new Date(shEnd.getTime() - 15 * 60000), extraTxt = "";
+            if (d === "giris" && last && last.action === "qr-cikis" && inShift && new Date(j.t) - new Date(last.at) >= 10 * 60000) extraTxt = "\n↔ Ara izin: " + qrHM(last.at) + "–" + qrHM(j.t) + " (" + fmtDur(Math.round((new Date(j.t) - new Date(last.at)) / 60000)) + ")";
+            say("✓ " + P.name + " · " + W + " kaydedildi — " + qrHM(j.t) + extraTxt, false, true); msg.style.whiteSpace = "pre-line";
+            if (d === "cikis" && inShift) {
+              area.innerHTML = ""; msg.textContent = "";
+              area.appendChild(el("div", { style: "font-size:19px;font-weight:800;color:var(--ok);margin:8px 0" }, "✓ " + P.name + " · ÇIKIŞ kaydedildi — " + qrHM(j.t)));
+              area.appendChild(el("div", { style: "font-size:16px;font-weight:700;margin:12px 0 4px" }, "Vardiyan bitmedi. Neden çıkıyorsun?"));
+              area.appendChild(el("div", { style: "font-size:13px;color:var(--ink-soft);margin-bottom:8px" }, "Dönünce GİRİŞ okut, arası ara izin yazılır."));
+              ["Resmi iş", "Hastane / sağlık", "Ailevi", "İş gereği dışarı", "Diğer"].forEach(function (rs) {
+                area.appendChild(el("button", { class: "btn ghost", style: "width:100%;font-size:16px;padding:12px;margin-bottom:6px", onclick: function () {
+                  var nt2 = rs; if (rs === "Diğer") { nt2 = (prompt("Sebep:", "") || "").trim(); if (!nt2) return; }
+                  area.innerHTML = ""; say("✓ " + P.name + " · ÇIKIŞ kaydedildi — " + qrHM(j.t), false, true);
+                  sb.from("audit_log").insert({ user_name: P.name, action: "qr-sebep", entity: "qr", summary: P.name + " · " + qrHM(j.t) + " çıkış sebebi: " + nt2 + " ||" + JSON.stringify({ pid: P.id, name: P.name, of: j.t, note: nt2 }), at: new Date().toISOString() })
+                    .then(function (r3) { area.appendChild(el("div", { style: "font-size:16px;color:var(--ok);margin-top:10px" }, r3 && r3.error ? "Sebep kaydedilemedi, çıkışın kayıtlı." : "✓ Sebep yazıldı: " + nt2 + ". Dönünce GİRİŞ okutmayı unutma.")); });
+                } }, rs));
+              });
+            }
+            var evId = res && res.data && res.data[0] && res.data[0].id;
+            if (false && !otherFlag && !usePk && evId != null) {
+              area.innerHTML = "";
+              area.appendChild(el("button", { class: "btn ghost", style: "width:100%;font-size:15px;padding:11px;margin-top:6px", onclick: function () {
+                sb.from("audit_log").insert({ user_name: P.name, action: "qr-duzelt", entity: "qr", summary: P.name + " · " + qrHM(j.t) + " " + W.toLocaleLowerCase("tr") + " okutması geri alındı (telefonu başkası kullandı) ||" + JSON.stringify({ target: evId, op: "iptal", pid: P.id, name: P.name }), at: new Date().toISOString() })
+                  .then(function () { msg.textContent = ""; register(true); });
+              } }, "Bu sen değil misin? Kendi adına okut"));
+            }
+            otherFlag = ""; regFlag = "";
+          });
+        }, function (e) {
+          busy = false; retryBtn();
+          var denied = e && e.code === 1; note(denied ? "telefon konum izni vermedi" : "konum alınamadı");
+          say(denied ? (W + " kaydedilmedi: telefon konum izni vermedi.") : (W + " kaydedilmedi: konum alınamadı."), true, true);
+          var ua = navigator.userAgent || "", ios = /iPhone|iPad|iPod/.test(ua), chr = /CriOS|Chrome/.test(ua), steps;
+          if (!denied) steps = ["Telefonun konumunu (GPS) aç.", "Kapalı alandaysan kapıya / pencereye yaklaş.", "Aşağıdaki \"Tekrar dene\" düğmesine bas."];
+          else if (ios && /CriOS/.test(ua)) steps = ["iPhone Ayarlar → Chrome → Konum → \"Uygulamayı Kullanırken\" seç.", "Ayarlar → Gizlilik ve Güvenlik → Konum Servisleri açık olsun.", "Buraya dön, \"Tekrar dene\"ye bas."];
+          else if (ios) steps = ["iPhone Ayarlar → Gizlilik ve Güvenlik → Konum Servisleri → açık olsun.", "Aynı ekranda aşağı in → \"Safari Web Siteleri\" → \"Uygulamayı Kullanırken\" seç.", "Buraya dön, \"Tekrar dene\"ye bas; konum sorarsa \"İzin Ver\" de."];
+          else if (chr) steps = ["Adres çubuğundaki kilit / ayar simgesine dokun → İzinler → Konum → \"İzin ver\".", "Telefon Ayarlar → Uygulamalar → Chrome → İzinler → Konum → \"Uygulamayı kullanırken izin ver\".", "Buraya dön, \"Tekrar dene\"ye bas."];
+          else steps = ["Tarayıcının site ayarlarından bu siteye konum izni ver.", "Telefon ayarlarından tarayıcıya konum izni ver.", "Buraya dön, \"Tekrar dene\"ye bas."];
+          area.appendChild(el("div", { style: "text-align:left;font-size:15px;line-height:1.55;margin-top:12px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px" },
+            [el("b", {}, "Ne yapmalısın?")].concat(steps.map(function (t, i) { return el("div", { style: "margin-top:4px" }, (i + 1) + ". " + t); }))));
+        }, function (a) { info("Konum alınıyor… (±" + Math.round(a) + " m)"); });
+      });
+    }
+    function retryBtn() { area.innerHTML = ""; area.appendChild(el("button", { class: "btn", style: "width:100%;font-size:18px;padding:14px;background:" + COL + ";color:#fff;border-color:" + COL, onclick: function () { record(); } }, "Tekrar dene")); }
+    function ask(text, alt, orig) {
+      var A = alt === "giris" ? "GİRİŞ" : "ÇIKIŞ", O = orig === "giris" ? "GİRİŞ" : "ÇIKIŞ", ca = alt === "giris" ? "#15803d" : "#b91c1c";
+      msg.style.color = "var(--ink)"; msg.style.fontWeight = "700"; msg.style.fontSize = "17px"; msg.textContent = text;
+      area.innerHTML = "";
+      area.appendChild(el("button", { class: "btn", style: "width:100%;font-size:18px;padding:14px;margin-bottom:8px;background:" + ca + ";color:#fff;border-color:" + ca, onclick: function () { record(alt, true); } }, "Evet, " + A + " olarak kaydet"));
+      area.appendChild(el("button", { class: "btn ghost", style: "width:100%;font-size:15px;padding:12px", onclick: function () { record(orig, true); } }, "Hayır, " + O + " olarak kaydet"));
+    }
+  }
+  try { if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {}); } catch (e) {}
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
+  var prm = qrScanParams();
+  if (prm) showQrScan(prm);
+  else document.getElementById("content").innerHTML = '<div class="card" style="max-width:460px;margin:24px auto"><div class="card-body" style="text-align:center;font-size:18px">Giriş ya da çıkış için iş yerindeki afişin QR kodunu telefonunun kamerasıyla okut.</div></div>';
+})();
+</script></body></html>
